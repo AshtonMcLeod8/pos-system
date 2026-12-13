@@ -21,6 +21,48 @@ SALES_HEADER = [
 ]
 LOW_STOCK_DEFAULT = 3
 
+JOURNAL = []
+
+
+def add_journal_entry(sale_id, now, cart, total):
+    parts = [f"{l['qty']}x {l['name']} ({money(l['line_total'])})" for l in cart]
+    units = sum(l["qty"] for l in cart)
+    JOURNAL.append((now.isoformat(timespec="seconds"), sale_id, parts, total, units))
+
+
+def load_journal_today(sales):
+    today = date.today().isoformat()
+    by_sale = {}
+    for r in sales:
+        if not r["timestamp"].startswith(today):
+            continue
+        by_sale.setdefault(r["sale_id"], []).append(r)
+    for sid, rows in by_sale.items():
+        ts = min(r["timestamp"] for r in rows)
+        parts = [
+            f"{int(r['qty'])}x {r['name']} ({money(int(r['line_total']))})"
+            for r in rows
+        ]
+        total = int(rows[0]["sale_total"])
+        units = sum(int(r["qty"]) for r in rows)
+        JOURNAL.append((ts, sid, parts, total, units))
+    JOURNAL.sort()
+
+
+def print_journal():
+    print(f"\n----- DAY JOURNAL {date.today().isoformat()} -----")
+    if not JOURNAL:
+        print("(no sales yet today)")
+        return
+    total = 0
+    units = 0
+    for ts, sid, parts, t, u in JOURNAL:
+        print(f"{ts[11:16]}  {' + '.join(parts)} = {money(t)}  [{sid}]")
+        total += t
+        units += u
+    print(f"Day total: {money(total)}  ({len(JOURNAL)} sales, {units} items)")
+    print("Select and copy the lines above to keep your records.")
+
 
 def money(cents):
     return f"${cents / 100:.2f}"
@@ -289,6 +331,7 @@ def cmd_sell(inv):
         item = next(i for i in inv["items"] if i["sku"] == l["sku"])
         if item["qty"] <= LOW_STOCK_DEFAULT:
             print(f"  Low stock: '{item['name']}' has {item['qty']} left.")
+    add_journal_entry(sale_id, now, cart, total)
 
 
 def cmd_report(sales, label, today_only):
@@ -324,12 +367,14 @@ MENU = """
 5) New sale
 6) Report: today
 7) Report: all time
+8) Day journal (copyable)
 q) Quit
 """
 
 
 def main():
     inv = load_inventory()
+    load_journal_today(load_sales())
     if not inv["items"]:
         print("Welcome! Start by adding your first item (option 1).")
     while True:
@@ -349,7 +394,11 @@ def main():
             cmd_report(load_sales(), "today", True)
         elif choice == "7":
             cmd_report(load_sales(), "all time", False)
+        elif choice == "8":
+            print_journal()
         elif choice in ("q", "quit", "exit"):
+            if JOURNAL:
+                print_journal()
             print("Good luck out there!")
             return
         else:
